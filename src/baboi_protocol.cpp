@@ -1,10 +1,11 @@
-#include <arduino.h>
+#include <Arduino.h>
 #include "baboi_protocol.h"
 #include "baboi_sensors.h"
 #include "baboi_led.h"
 #include "settings.h"
 #include "main.h"
 #include <AsyncUDP.h>
+#include "upgrade.h"
 
 AsyncUDP udp;
 extern setup_t settings;
@@ -12,7 +13,7 @@ extern setup_t settings;
 t_comm_channel currentCommChannel = COMM_SERIAL;
 IPAddress comm_host_ip = IPAddress(0,0,0,0);
 long lastPing = 0;
-
+bool upgrading = false;
 
 /*Combined use of Serial and Wifi
 //-------------------------------
@@ -33,8 +34,6 @@ extern bool but_b_state;
 extern bool but_c_state;
 
 extern String devicename;
-extern int maj_ver;
-extern int min_ver;
 
 //Build Data string to send.
 //Indivudal fields are seperated by ':'
@@ -95,30 +94,33 @@ void build_processing_data(bool senddata)
 
     //Button B/C not used
       strcat(send_data,":0");        
-      strcat(send_data,":0");   
+      strcat(send_data,":0");  
 }
 
 void send_processing_data(bool senddata)
 {
-  build_processing_data(senddata);
-  if (currentCommChannel == COMM_SERIAL)
-  {  
-    Serial.println(send_data);  
-  }
-  else
+  //if (!upgrading)
   {
-    AsyncUDPMessage message;
-    message.printf("%s",send_data);
+    build_processing_data(senddata);
+    if (currentCommChannel == COMM_SERIAL)
+    {  
+      Serial.println(send_data);  
+    }
+    else
+    {
+      AsyncUDPMessage message;
+      message.printf("%s",send_data);
 
-    //Sending everything as broadcast right now. Replace with unicast later    
-    //udp.broadcastTo(message, UDP_BROADCAST_PORT);
-    udp.sendTo(message, comm_host_ip, UDP_BROADCAST_PORT);
+      //Sending everything as broadcast right now. Replace with unicast later    
+      //udp.broadcastTo(message, UDP_BROADCAST_PORT);
+      udp.sendTo(message, comm_host_ip, UDP_BROADCAST_PORT);
+    }
   }
 }
 
 void build_info_data(void)
 {
-  snprintf(send_data,SEND_DATA_LENGTH,"%c:%s:%d:%d:%d:%d",ID_INFO,devicename,maj_ver,min_ver,BABOI_HW_VER,settings.pos);
+  snprintf(send_data,SEND_DATA_LENGTH,"%c:%s:%d:%d:%d:%d",ID_INFO,devicename,BABOI_FW_MAJ,BABOI_FW_MIN,BABOI_HW_VER,settings.pos);
 }
 
 void send_info_data(void)
@@ -132,10 +134,41 @@ void send_info_data(void)
   else
   {
       AsyncUDPMessage message;
-      message.printf("%s",send_data);    
+      message.printf("%s\n",send_data);    
       udp.broadcastTo(message, UDP_BROADCAST_PORT);
   }
+}
 
+void send_fw_upgrade_response(uint8_t response_code)
+{
+  snprintf(send_data,SEND_DATA_LENGTH,"%c:%d",ID_FW_ACCEPT,response_code);  
+  if (currentCommChannel == COMM_SERIAL)
+  {  
+        Serial.flush();
+        Serial.println(send_data);
+  }
+  else
+  {
+      AsyncUDPMessage message;
+      message.printf("%s",send_data);    
+      udp.sendTo(message, comm_host_ip, UDP_BROADCAST_PORT);
+  }  
+}
+
+void send_debug_response(char* dstr)
+{
+  snprintf(send_data,SEND_DATA_LENGTH,"%c:%s",ID_DEBUG,dstr);  
+  if (currentCommChannel == COMM_SERIAL)
+  {  
+        Serial.flush();
+        Serial.println(send_data);
+  }
+  else
+  {
+      AsyncUDPMessage message;
+      message.printf("%s",send_data);    
+      udp.sendTo(message, comm_host_ip, UDP_BROADCAST_PORT);
+  }  
 }
 
 // Function to parse a comma-separated string into integers
@@ -168,6 +201,11 @@ bool process_incoming_data(t_comm_channel commChannel)
 {
     if (receive_data[0] == ID_QUERY)
     {
+      if (upgrading)
+      {
+        //Ignore all incoming commands while upgrading
+        return false;
+      }
       //Set the comm channel active we got the message on
       currentCommChannel = commChannel;
       //Send back info data on comm channel
@@ -176,14 +214,32 @@ bool process_incoming_data(t_comm_channel commChannel)
     }
     else if (receive_data[0] == ID_REQUEST)
     {
-      //Mark State as connected
-      setState(STATE_LIVE);
+      if (upgrading)
+      {
+        //Ignore all incoming commands while upgrading
+        return false;
+      }      
+      if (receive_data[2] == '1')
+      {
+        //Mark State as connected
+        setState(STATE_LIVE);
+      }
+      else
+      {
+        //Mark State as disconnected
+        setState(STATE_WAITCONN);
+      }
       lastPing = millis();
       return true;
     }
 
     else if (receive_data[0] == ID_SETUP)
     {
+      if (upgrading)
+      {
+        //Ignore all incoming commands while upgrading
+        return false;
+      }      
       if (receive_data[2] == '0')
       {
         setState(STATE_CAL_GYRO);
@@ -200,15 +256,97 @@ bool process_incoming_data(t_comm_channel commChannel)
     }
     else if (receive_data[0] == ID_PING)
     {
+      if (upgrading)
+      {
+        //Ignore all incoming commands while upgrading
+        return false;
+      }      
       lastPing = millis();
       return true;
     }
    else if (receive_data[0] == ID_LED)
     {
+      if (upgrading)
+      {
+        //Ignore all incoming commands while upgrading
+        return false;
+      }      
       lastPing = millis(); //LED Data aslso acts as ping...
       parse_LED_data();
       return true;
     }    
+    else if (receive_data[0] == ID_FW_REQUEST)
+    {
+
+      //Start Upgrade 
+      if (!upgrading)
+      {
+        bool res = startUpgrade();
+        if (!res)
+        {
+          //Failed to start upgrade
+          send_debug_response("FW Upgrade Request denied");          
+          send_fw_upgrade_response(1); //Not Ready to receive FW data
+
+          upgrading = false;
+          return false;
+        }
+        upgrading = true;
+        //Return here to ack the start of upgrade
+
+        send_debug_response("FW Upgrade Request packet processed");
+        send_fw_upgrade_response(0); //Ready to receive FW data
+        //Set both LED's to white here
+        setLED(0,128,128,128,true);
+        setLED(1,128,128,128,true);
+        return true;
+      }
+      else
+      {
+        return false;
+      }
+    }
+    else if (receive_data[0] == ID_FW_DATA)
+    {
+      //Set both LED's to yellow indicate we got data
+      setLED(0,128,128,0,true);
+      setLED(1,128,128,0,true);
+
+      if (!upgrading)
+      {
+        //Not in upgrade mode, ignore data
+        return false;
+      }
+      lastPing = millis(); //FW Data also acts as ping...
+      //Process incoming data
+
+      bool res = processUpgradeString(&receive_data[2]);
+
+      //Set both leds to cyan to indicate we processed the data
+      setLED(0,128,0,128,true);
+      setLED(1,128,0,128,true);
+
+      if (!res)
+      {
+        //Failed to process upgrade data
+        setLED(0,128,0,0,true);
+        setLED(1,128,0,0,true);  
+        send_debug_response("FW Update failed");        
+        send_fw_upgrade_response(1); //FW Update failed
+        upgrading = false;
+        return false;
+      }
+      //All good
+      //Set both leds to cyan to indicate we processed the data
+      setLED(0,0,128,0,true);
+      setLED(1,0,128,0,true);  
+      send_debug_response("FW Update data processed");      
+      send_fw_upgrade_response(0); //Ready to receive FW data
+
+      //Blink both LED's here
+
+      return true;
+    }
     return false;
 }
 
@@ -225,11 +363,14 @@ void incoming_protocol_request(void)
     receive_data[len++] = incomingByte;
 
     //resetting
-    if (len == RECEIVE_DATA_LENGTH-2) 
+    if (len >= RECEIVE_DATA_LENGTH-2) 
     {
+      char msg[128];
+      sprintf(msg, "FW Data Overflow: %d", len);
+      send_debug_response(msg);  
       len = 0;
       complete = false;
-      receive_data[RECEIVE_DATA_LENGTH-1] = 0;
+      receive_data[RECEIVE_DATA_LENGTH-1] = 0;      
     }
 
     if (incomingByte == '\n')
@@ -239,12 +380,12 @@ void incoming_protocol_request(void)
     }
 
     if (complete)
-    {
-        
-        if (process_incoming_data(COMM_SERIAL))
-          toggle_status_led();
+    { 
         len = 0;
         complete = false;
+        if (process_incoming_data(COMM_SERIAL))
+          toggle_status_led();
+
         return;
     }
   } 
@@ -253,7 +394,7 @@ void incoming_protocol_request(void)
 
 bool checkCommTimeout(void)
 {
-  const uint16_t timeout = 1200; //Longer then the 1 sec intervall on the host...
+  const uint16_t timeout = 600; //Longer then the 1 sec intervall on the host...
   if (millis() - lastPing > timeout)
     return true;
   else 
@@ -316,4 +457,9 @@ void init_protocol(void)
     {
       setup_udp_broadcast_receiver();
     }
+}
+
+bool checkForUpgrading(void)
+{
+  return upgrading;
 }

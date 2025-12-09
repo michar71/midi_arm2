@@ -35,6 +35,8 @@ int m33 = 0;
 
 PShape arrow;
 
+ Button updateButton;
+
 boolean isLive = true;
 
 PVector getWindowLocation(String renderer) 
@@ -152,6 +154,15 @@ void setup() {
      .setBroadcast(true)
      ;
   
+    updateButton = cp5.addButton("Update")
+     .setBroadcast(false)
+     .setValue(100)
+     .setPosition(80,44)
+     .setSize(70,18)
+     .setBroadcast(true)
+     .hide()
+     ;
+  
     cp5.addToggle("Splitp")
      .setBroadcast(false)
      .setValue(bs.splitp)
@@ -240,7 +251,6 @@ void setup() {
 
   bp.enableLogger(bs.log_en);
   
-
   
   ledctrl.setNextFx(ledctrl.findByIndex(bs.fx));
   
@@ -263,7 +273,6 @@ public void FXList(int n)
   
 }
 
-
 public void Range(int theValue) {
         if (isCal)
         {
@@ -278,13 +287,15 @@ public void Range(int theValue) {
         }
 }
 
-
-
 public void Map(int theValue) {
         if (isCal == false)
         isMap = !isMap;
 }
 
+public void Update(int theValue) {
+  if (bp.checkConnected())
+        bp.sendFwUpdateRequest(theValue);
+}
 
 public void CalG(int theValue)
 {
@@ -642,4 +653,11 @@ void serialEvent(Serial myPort)
 public void onUdpMessageRecieved(SocketAddress client, byte[] message)
 {
   bp.onUdpMessageRecieved(client,message);
+}
+
+public void showUpdateButton(int ver_major, int ver_minor,int size)
+{
+  updateButton.setLabel("Update V "+ver_major+"."+ver_minor);
+  updateButton.setValue(size);
+  updateButton.show();
 }
