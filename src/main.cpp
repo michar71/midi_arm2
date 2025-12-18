@@ -29,8 +29,7 @@
 
 #define CTRL_LED_BRIGHTNESS 16
 const char* devicename = "BABOI";
-int maj_ver = 3;
-int min_ver = 5;
+
 
 extern setup_t settings;
 
@@ -63,8 +62,10 @@ void setState(t_state newState)
 void setup() 
 {
     setState(STATE_STARTUP);
-    Serial.begin(460800);	
     setCpuFrequencyMhz(160);
+    Serial.begin(460800);	
+    Serial.setRxBufferSize(2048);
+
 
     
   #ifdef DEBUG
@@ -243,7 +244,7 @@ void process_state(void)
 
     case STATE_LIVE:
       send_processing_data(true);
-      setLED(1,0,255,0);
+      //setLED(1,0,255,0);
     break;
 
     case STATE_PAUSED:
@@ -341,28 +342,33 @@ void loop()
 {
   static uint16_t sampleCount = 0;
 
-  dnsServer.processNextRequest();
+    //Deal with incoming data
+    incoming_protocol_request();
 
-  //Deal with incoming data
-  incoming_protocol_request();
-  //Handle Motion Data
-  if (checkForMCU())
+  if (checkForUpgrading()==false)
   {
-    if (mpu_update() == false) 
+    dnsServer.processNextRequest();
+
+
+    //Handle Motion Data
+    if (checkForMCU())
     {
-      //Gyro not avasilable yet... Just ignore...
+        if (mpu_update() == false) 
+        {
+          //Gyro not avasilable yet... Just ignore...
+        }
+    }
+    else
+    {
+      Serial.println("No MCU");
     }
   }
-  else
-  {
-    Serial.println("No MCU");
-  }
-
   //Handle Tension Strips
   //EVERY_N_MILLIS(16)  //60 times/sec    
   if (checkForGlove())
   {
-    glove_update();
+    if (checkForUpgrading()==false)
+      glove_update();
   }
 
   sampleCount++;

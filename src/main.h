@@ -12,6 +12,9 @@
 
 #define BABOI_HW_VER 3
 
+#define BABOI_FW_MAJ 3
+#define BABOI_FW_MIN 5
+
 #define TH_CUTOFF 20000
 #define TOUCH_TH_CTRL 23000
 #define TOUCH_TH_A 41000

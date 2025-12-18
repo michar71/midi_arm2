@@ -7,8 +7,7 @@
 
 extern setup_t settings;
 extern String devicename;
-extern int maj_ver;
-extern int min_ver;
+
 
 AsyncWebServer server(80);
 
@@ -33,7 +32,7 @@ void CaptiveRequestHandler::handleRequest(AsyncWebServerRequest *request)
   response->printf("h1 {color: maroon;margin-left: 40px;font-size: 40px;font-family: Arial,Helvetica, sans-serif;} ");
   response->printf("p {font-size: 22px;font-family: Arial, Helvetica, sans-serif;}"); 
   response->printf("</style></head><body>");  
-  response->printf("<h1>BABOI FW V%d.%d Webserver</h1><br><p>",maj_ver,min_ver);
+  response->printf("<h1>BABOI FW V%d.%d Webserver</h1><br><p>",BABOI_FW_MAJ,BABOI_FW_MIN);
   response->print("This is our captive portal front page.");
   response->printf("You were trying to reach: http://%s%s", request->host().c_str(), request->url().c_str());
   response->printf("Try opening <a href='http://%s'>this link</a> instead<br><br>", WiFi.softAPIP().toString().c_str());
@@ -142,7 +141,7 @@ void setup_main_webpage()
     response->printf("h1 {color: maroon;margin-left: 40px;font-size: 40px;font-family: Arial,Helvetica, sans-serif;} ");
     response->printf("p {font-size: 22px;font-family: Arial, Helvetica, sans-serif;}"); 
     response->printf("</style></head><body>");  
-    response->printf("<h1>BABOI FW V%d.%d Webserver</h1><br><p>",maj_ver,min_ver);
+    response->printf("<h1>BABOI FW V%d.%d Webserver</h1><br><p>",BABOI_FW_MAJ,BABOI_FW_MIN);
     response->print("<a href=\"./update\">Update</a><br><br>");
     response->print("<a href=\"./settings\">Settings</a><br><br>");
     response->print("<a href=\"./reset_q\">Reset Settings</a><br><br>");

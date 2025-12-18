@@ -18,6 +18,17 @@ kalman KalFilterT1;
 kalman KalFilterAccX;
 kalman KalFilterAccY;
 kalman KalFilterAccZ;  
+
+update update_obj = new update();
+updatefile uf = new updatefile();
+ 
+int UPDATE_NONE = 0;
+int UPDATE_STARTED = 1;
+int UPDATE_SEND = 2;
+
+int updateState = UPDATE_NONE;
+int upc = 0;
+int block_size = 120;
   
   
 //Data Sentences
@@ -27,10 +38,14 @@ char ID_INFO = 'I';   //Answer to Query
 char ID_SETUP = 'S';  //Setup Parameters (S:0 = Acc/Gyro Cal, S:1 = Glove Cal
 char ID_PING = 'P';  //PING to reset timeout counter in uC 
 char ID_LED = 'L';   //Send LED Data
-char ID_REQUEST = 'R'; //Start Requesting streaming data after intial comm setup
+char ID_REQUEST = 'R'; //Start Requesting streaming data after intial comm setup (R:1 = Start Data Stream, R:0 = Stop data stream)
   
-//Put all parsed values here
+char ID_FW_REQUEST = 'F'; //Request FW Update (Sends size of FW in bytes, or 0 to end FW update mode)
+char ID_FW_ACCEPT = 'A';   //0= FW ready for update package, 1 = FW update rejected, 1= Request resend of last package
+char ID_FW_DATA = 'U';    //FW Data Packet 255 bytes gets acknowledged by 'A' command until all data is sent)  
+char ID_DEBUG = 'X';      //Any debug datas to be dumpted to the shell
 
+//Put all parsed values here
 private float p, r, y;
 private float accx,accy,accz;
 private int tension_ch1,tension_ch2;
@@ -188,16 +203,13 @@ boolean ping_usbmodem()
   
    for(int ii=0;ii<maxping;ii++)
    {
-     if (isValidDevice == true)
-     {
+     if (isValidDevice)
           return true;
-     }
-     
      
      String id_query = bp.build_query();
      myPort.write(id_query);
      println("Query Sent "+ii);
-     //delay(100);  //#TODO MH Is 200 a good value? Why does it sometimes take 10 attempts to reconnect? IS that delay on processing side or uC side?
+     delay(100);  //#TODO MH Is 200 a good value? Why does it sometimes take 10 attempts to reconnect? IS that delay on processing side or uC side?
 
      //Need to be able to identify different types of BABOIs
      if (isValidDevice)
@@ -299,7 +311,7 @@ void send_ping()
 
 void check_timeout()
 {
-  int timeout = 600;
+  int timeout = 2000;
   int current_time = millis();
   if ((current_time - lastSerial) > timeout)
   {
@@ -397,8 +409,28 @@ public void process_received_string(String myString)
     println(deviceName+":"+maj_ver+"."+min_ver+" ID:"+HW_ver+" POS:"+pos);
     isValidDevice = true;
     
+    //Check for possible update
+    boolean res = update_obj.loadUpdateInfo(uf);
+    if (res == false)
+    {
+      println("Could not obtain update file info!");
+    }
+    else
+    {
+      if (true == update_obj.validateUpdate(uf,maj_ver,min_ver))
+      {
+        println("Newer FW package available!");
+        //Show FW update button here...
+        showUpdateButton(uf.maj_ver_file,uf.min_ver_file,(int)uf.update_size);
+      }
+      else
+      {
+        println("FW up-to-date");
+      }
+    }
+   
     //We got a valid data ID, start requesting Data
-    sendDataRequest();
+    sendDataRequest(true);
     return;
   }
   else if (list[0].contains(String.valueOf(ID_DATA)))
@@ -463,6 +495,85 @@ public void process_received_string(String myString)
         b_C_state = true;         
     }
   }
+  //Deal with upgrade responses
+  else if (list[0].contains(String.valueOf(ID_FW_ACCEPT)))
+  {
+    int answer = parseInt(list[1]);
+    println("Update Accept Message received with answer "+answer);
+ 
+    
+    if (updateState == UPDATE_STARTED)
+    {
+      if (answer != 0)
+      {
+        updateState = UPDATE_NONE;
+        println("Update Data Rejected");
+      }
+      else
+      {
+        //Setup UI
+        long totalcount = uf.update_size / block_size;
+        setUpdateUI(totalcount);
+        updateState = UPDATE_SEND;
+      }
+    }
+    
+    if (updateState == UPDATE_SEND)
+    {
+
+      //if accepted 
+      if (answer != 0)
+      {
+        updateState = UPDATE_NONE;
+        println("Update Data Rejected");
+      }
+      else
+      {
+        println("Update Ready to proceed");
+        //check how many bytes are left
+        if ((uf.update_size-uf.totalBytesRead) <= 0)
+        {
+          //send one zero package
+          String data = hex(0) ;
+        
+          //send first chunk
+          sendFwData(data);
+          //Complete update (Hide button)
+        
+          //Update UI
+          println("final Terminator block send");
+         
+        
+          //Set State
+          updateState = UPDATE_NONE;
+        }
+        else
+        {
+          //get  chunk
+          byte buffer[] = update_obj.getUpgradeBinaryChunk(uf,block_size);
+          //Turn into ASCII String
+          String data = hex(uf.lastBytesRead,2) + hex(update_obj.calcchecksum(buffer),2) +update_obj.turnUpgradeChunkToASCII(buffer);
+
+          long bytesremaining = uf.update_size - uf.totalBytesRead;
+          long totalcount = uf.update_size / uf.lastBytesRead;
+          println("Upgrade Count: "+upc+" of " +totalcount + " Sending: "+uf.lastBytesRead + " Remaining: "+bytesremaining + " Total: "+uf.update_size);
+           
+          //Send next chunk 
+          sendFwData(data);
+          upc++;
+          //Update UI
+          updateUpdateUI(upc);
+        }
+      }
+    }
+  }
+  else if (list[0].contains(String.valueOf(ID_DEBUG)))
+  {
+    for (int jj=0;jj<list.length;jj++)
+    {
+      println(list[jj]);
+    }
+  }
 
 
   //println("roll: " + r + " pitch: " + p + " yaw: " + y + "\n"); //debug
@@ -492,9 +603,13 @@ void sendPing()
     }
 }
 
-void sendDataRequest()
+void sendDataRequest(boolean enable)
 {
-    String Request = String.format("%c\n", ID_REQUEST);
+    String Request;
+    if (enable)
+       Request = String.format("%c:%d\n", ID_REQUEST,1);
+    else
+       Request = String.format("%c:%d\n", ID_REQUEST,0);
     myPort.write(Request);
     
     if (lastUDPclient != null)
@@ -516,6 +631,35 @@ void sendSetupRequest(int setupID)
     }
     
     println("Send Setup Request "+str(setupID));
+}
+
+void sendFwUpdateRequest(int size)
+{
+    String Update = String.format("%c:%d\n", ID_FW_REQUEST,size);
+    updateState = UPDATE_STARTED;
+    myPort.write(Update);
+    
+    if (lastUDPclient != null)
+    {
+      udp.sendMessage(UDPHelper.bytesFromString(Update),lastUDPclient);   
+    }
+    
+    println("Send FW Update Request ");
+    upc = 0;
+}
+
+void sendFwData(String payload)
+{
+    String Update = String.format("%c:%s\n", ID_FW_DATA,payload);
+    //println(Update);
+    myPort.write(Update);
+    
+    if (lastUDPclient != null)
+    {
+      udp.sendMessage(UDPHelper.bytesFromString(Update),lastUDPclient);   
+    }
+    
+    println("Update Data Sent");
 }
 
 void sendLEDdata(color[] data)
@@ -573,6 +717,7 @@ void serialEvent(Serial myPort)
   //println("UART: "+myString);
   bp.process_received_string(myString);
 }
+
 
 
 }

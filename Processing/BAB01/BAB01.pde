@@ -35,6 +35,9 @@ int m33 = 0;
 
 PShape arrow;
 
+ Button updateButton;
+ Slider updateProgressBar;
+
 boolean isLive = true;
 
 PVector getWindowLocation(String renderer) 
@@ -152,6 +155,25 @@ void setup() {
      .setBroadcast(true)
      ;
   
+    updateButton = cp5.addButton("Update")
+     .setBroadcast(false)
+     .setValue(100)
+     .setPosition(80,44)
+     .setSize(70,18)
+     .setBroadcast(true)
+     .hide()
+     ;
+     
+    updateProgressBar = cp5.addSlider("Progress")
+     .setBroadcast(false)
+     .setPosition(80,44)
+     .setSize(120,18)
+     .setMin(0)
+     .setMax(100)
+     .setValue(0)
+     .hide()
+     ;
+  
     cp5.addToggle("Splitp")
      .setBroadcast(false)
      .setValue(bs.splitp)
@@ -240,7 +262,6 @@ void setup() {
 
   bp.enableLogger(bs.log_en);
   
-
   
   ledctrl.setNextFx(ledctrl.findByIndex(bs.fx));
   
@@ -263,7 +284,6 @@ public void FXList(int n)
   
 }
 
-
 public void Range(int theValue) {
         if (isCal)
         {
@@ -278,13 +298,15 @@ public void Range(int theValue) {
         }
 }
 
-
-
 public void Map(int theValue) {
         if (isCal == false)
         isMap = !isMap;
 }
 
+public void Update(int theValue) {
+  if (bp.checkConnected())
+        bp.sendFwUpdateRequest(theValue);
+}
 
 public void CalG(int theValue)
 {
@@ -538,7 +560,7 @@ void draw()
       }
     }
     
-    //nake sure network is kept alive
+    //make sure network is kept alive
     if (bp.checkConnected())
     {
       bp.send_ping();
@@ -642,4 +664,40 @@ void serialEvent(Serial myPort)
 public void onUdpMessageRecieved(SocketAddress client, byte[] message)
 {
   bp.onUdpMessageRecieved(client,message);
+}
+
+public void showUpdateButton(int ver_major, int ver_minor,int size)
+{
+  updateButton.setLabel("Update V "+ver_major+"."+ver_minor);
+  updateButton.setValue(size);
+  updateButton.show();
+}
+
+
+public void setUpdateUI(long maxcount)
+{
+  //Hide button
+  updateButton.hide();
+  
+  //Set prtogress bar max size
+  updateProgressBar.setMax(maxcount);
+  
+  //Show progress bar
+  updateProgressBar.show();
+}
+
+public void  updateUpdateUI(long count)
+{
+  if ( count<updateProgressBar.getMax())
+  {
+     //Update progress bar
+     updateProgressBar.setValue(count); 
+  }
+  else
+  {
+    //hide bar
+    updateProgressBar.hide();
+    
+    //show info text
+  }
 }
