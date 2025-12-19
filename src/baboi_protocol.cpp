@@ -320,10 +320,7 @@ bool process_incoming_data(t_comm_channel commChannel)
         return false;
       }
       lastPing = millis(); //FW Data also acts as ping...
-      //Process incoming data
-      //Set both leds to cyan to indicate we processed the data
-      setLED(0,0,128,0,true);
-      setLED(1,0,128,0,true);   
+
 
       bool res = processUpgradeString(&receive_data[2]);
 

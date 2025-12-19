@@ -362,6 +362,21 @@ void loop()
     {
       Serial.println("No MCU");
     }
+
+    //Check if we have a comm timeout
+    if (checkCommTimeout())
+    {
+      setLED(0,255,0,0);  
+      for(int ii=2;ii<NUM_LEDS;ii++)
+      {
+        setLED(ii,0,0,0);
+      } 
+    }
+    else
+    {
+      setLED(0,0,255,0);  
+    }
+
   }
   //Handle Tension Strips
   //EVERY_N_MILLIS(16)  //60 times/sec    
@@ -382,20 +397,6 @@ void loop()
 
     sampleCount = 0;
    
-    //Check if we have a comm timeout
-    if (checkCommTimeout())
-    {
-      setLED(0,255,0,0);  
-      for(int ii=2;ii<NUM_LEDS;ii++)
-      {
-        setLED(ii,0,0,0);
-      } 
-    }
-    else
-    {
-      setLED(0,0,255,0);  
-    }
-
     updateLED();   
   }
 }

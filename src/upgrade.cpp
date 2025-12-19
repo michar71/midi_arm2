@@ -1,6 +1,7 @@
 #include "upgrade.h"
 #include <Update.h>
 #include "baboi_protocol.h"
+#include "baboi_led.h"
 
 
 uint8_t upgradeState = UPGRADE_READY;
@@ -37,26 +38,52 @@ bool processUpgradeData(uint8_t* data,uint8_t length)
     //Packet with size 0 signals end of upgrade
     if (size == 0)
     {
+        send_debug_response("FW Finalizing Upgrade"); 
         //Serial.println("Finalizing Update");
         if(Update.end(true))
-        {
-            String errorMsg = "Update done: ";
-            errorMsg += Update.errorString();
-            //Serial.println(errorMsg);
+        {        
+            upgradeState = UPGRADE_COMPLETE;
+            send_debug_response("FW Update Complete, Restarting"); 
+            //Process incoming data
+            //Set both leds to cyan to indicate we processed the data
+            setLED(0,0,255,0,true);
+            setLED(1,0,255,0,true);       
+            {
+                //Blink both leds to indicate we are processing the data
+                setLED(0,0,255,0,true);
+                setLED(1,0,255,0,true);       
+                delay(500);
+                setLED(0,0,0,0,true);
+                setLED(1,0,0,0,true);       
+                delay(500);
+                //Blink both leds to indicate we are processing the data
+                setLED(0,0,255,0,true);
+                setLED(1,0,255,0,true);       
+                delay(500);
+                setLED(0,0,0,0,true);
+                setLED(1,0,0,0,true);       
+                delay(500);                
+            }        
+            ESP.restart();  
+            return true;            
         }
         else
         {
-            String errorMsg = "Failed to finalize update: ";
+            String errorMsg = "FW Failed to finalize update: ";
             errorMsg += Update.errorString();
-            //Serial.println(errorMsg);
+            send_debug_response((char *)errorMsg.c_str());        
             upgradeState = UPGRADE_ERROR;
+
+            //Blink both leds to indicate we are processing the data
+            setLED(0,255,0,0,true);
+            setLED(1,255,0,0,true);       
+            delay(500);
+            setLED(0,0,0,0,true);
+            setLED(1,0,0,0,true);       
+            delay(500);           
             return false;
         }
-        upgradeState = UPGRADE_COMPLETE;
-        //Serial.println("Update complete, restarting...");
-        delay(2000);
-        ESP.restart();   //Does setting the status even matter if we just reset?
-        return true;
+
     }
 
     for (int i=0; i<size; i++)
@@ -134,7 +161,7 @@ bool processUpgradeString(const char* hexString)
 
     if (binaryLength < 2)
     {
-        send_debug_response("FW Error Binary data too short");
+        send_debug_response("FW Error Binary data too short");            
         return false;
     }
 

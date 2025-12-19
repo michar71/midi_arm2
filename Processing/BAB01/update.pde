@@ -167,11 +167,12 @@ boolean validateUpdate(updatefile uf,int maj_ver,int min_ver)
     return false;
 }
  
- public String turnUpgradeChunkToASCII(byte[] buffer)
+ public String turnUpgradeChunkToASCII(byte[] buffer,int size)
  {
    String newstr ="";
+  
    
-   for (int b=0;b<buffer.length;b++)
+   for (int b=0;b<size;b++)
    {
      newstr= newstr + hex(buffer[b],2);
    }

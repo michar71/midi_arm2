@@ -552,7 +552,7 @@ public void process_received_string(String myString)
           //get  chunk
           byte buffer[] = update_obj.getUpgradeBinaryChunk(uf,block_size);
           //Turn into ASCII String
-          String data = hex(uf.lastBytesRead,2) + hex(update_obj.calcchecksum(buffer),2) +update_obj.turnUpgradeChunkToASCII(buffer);
+          String data = hex(uf.lastBytesRead,2) + hex(update_obj.calcchecksum(buffer),2) +update_obj.turnUpgradeChunkToASCII(buffer,uf.lastBytesRead);
 
           long bytesremaining = uf.update_size - uf.totalBytesRead;
           long totalcount = uf.update_size / uf.lastBytesRead;
