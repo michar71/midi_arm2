@@ -1,7 +1,7 @@
 [
 {
   "MajorVersion": 3,
-  "MinorVersion": 7,
+  "MinorVersion": 8,
   "UpgradeFile": "firmware.bin"
 }
 ]

@@ -1,7 +1,6 @@
 #include "baboi_webserver.h"
 #include "baboi_sensors.h"
 #include "baboi_led.h"
-#include <AsyncElegantOTA.h>
 #include "main.h"
 
 
@@ -37,7 +36,6 @@ void CaptiveRequestHandler::handleRequest(AsyncWebServerRequest *request)
   response->printf("You were trying to reach: http://%s%s", request->host().c_str(), request->url().c_str());
   response->printf("Try opening <a href='http://%s'>this link</a> instead<br><br>", WiFi.softAPIP().toString().c_str());
 
-  response->print("<a href=\"./update\">Update</a><br><br>");
   response->print("<a href=\"./settings\">Settings</a><br><br>");
   response->print("<a href=\"./setup\">Setup</a><br><br>");
   response->print("<a href=\"./reset_q\">Reset Settings</a><br><br>");
@@ -142,7 +140,6 @@ void setup_main_webpage()
     response->printf("p {font-size: 22px;font-family: Arial, Helvetica, sans-serif;}"); 
     response->printf("</style></head><body>");  
     response->printf("<h1>BABOI FW V%d.%d Webserver</h1><br><p>",BABOI_FW_MAJ,BABOI_FW_MIN);
-    response->print("<a href=\"./update\">Update</a><br><br>");
     response->print("<a href=\"./settings\">Settings</a><br><br>");
     response->print("<a href=\"./reset_q\">Reset Settings</a><br><br>");
     response->print("<a href=\"./setup\">Setup</a><br><br>");    
@@ -389,7 +386,6 @@ void init_webserver()
     setup_setup_webpage();
     setup_handle_setup();
 
-    AsyncElegantOTA.begin(&server);    // Start AsyncElegantOTA
     server.begin();
     Serial.println("HTTP server started");    
 }
